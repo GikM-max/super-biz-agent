@@ -1,0 +1,98 @@
+version: '3.5' # 指定 Docker Compose 文件的版本（通常建议在文件开头声明）
+
+services:
+  # ============================================================================
+  # 1. etcd 服务：元数据存储中心
+  # ============================================================================
+  etcd:
+    container_name: milvus-etcd        # 容器名称，方便在命令行（如 docker ps）中识别
+    image: quay.io/coreos/etcd:v3.5.18 # 使用的 etcd 官方镜像版本
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision # 自动压缩模式基于“版本/修订号”
+      - ETCD_AUTO_COMPACTION_RETENTION=1000 # 保留最近 1000 个历史修订版本，超过的会被压缩释放空间
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296 # 设置 etcd 存储配额上限为 4GB，防止磁盘占满报错
+      - ETCD_SNAPSHOT_COUNT=50000          # 每进行 50000 次事务操作就自动生成一次数据快照
+    volumes:
+      # 数据持久化挂载：将宿主机的目录映射到容器内的 /etcd 目录。
+      # ${DOCKER_VOLUME_DIRECTORY:-.} 的意思是：如果系统没有配置这个环境变量，就默认使用当前目录 (.)
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/etcd:/etcd
+    # 容器启动时执行的命令：配置 etcd 宣告自己和监听客户端请求的 URL
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    # 健康检查：Docker 会定期运行此命令确保 etcd 正常活着
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"] # 检查本地 etcd 节点的健康状态
+      interval: 30s                                  # 每隔 30 秒检查一次
+      timeout: 20s                                   # 单次检查超过 20 秒未响应视为失败
+      retries: 3                                     # 连续失败 3 次将容器标记为 "unhealthy"
+
+  # ============================================================================
+  # 2. minio 服务：对象存储中心（存储向量数据的文件、索引和日志）
+  # ============================================================================
+  minio:
+    container_name: milvus-minio
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z # 使用指定发行版的 MinIO 镜像
+    environment:
+      MINIO_ACCESS_KEY: minioadmin # MinIO 管理员登录账号
+      MINIO_SECRET_KEY: minioadmin # MinIO 管理员登录密码（生产环境强烈建议修改）
+    ports:
+      - "9001:9001" # 映射控制台网页端端口：可通过宿主机浏览器访问 http://localhost:9001 
+      - "9000:9000" # 映射 API 交互端口：Milvus 通过这个端口向 MinIO 读写文件
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/minio:/minio_data # 向量数据文件的物理持久化目录
+    command: minio server /minio_data --console-address ":9001" # 启动 MinIO 并将网页后台端口指定为 9001
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"] # 检查 MinIO API 是否可以正常响应
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # ============================================================================
+  # 3. standalone 服务：Milvus 向量数据库核心（单机版）
+  # ============================================================================
+  standalone:
+    container_name: milvus-standalone
+    image: milvusdb/milvus:v2.5.10     # 使用当前稳定版的 Milvus 2.5 镜像
+    command: ["milvus", "run", "standalone"] # 容器启动命令：以单机模式运行 Milvus
+    security_opt:
+      - seccomp:unconfined            # 解除容器的安全计算模式限制（Milvus 高性能计算需要更自由的系统调用）
+    environment:
+      ETCD_ENDPOINTS: etcd:2379        # 告知 Milvus 元数据去哪找（直接通过服务名 etcd 通信）
+      MINIO_ADDRESS: minio:9000        # 告知 Milvus 向量文件存去哪（直接通过服务名 minio 通信）
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/milvus:/var/lib/milvus # 核心向量索引和集群状态持久化
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"] # 监控 Milvus 内部组件的健康指标接口
+      interval: 30s
+      start_period: 90s                # 容器启动后的前 90 秒内不计入健康检查失败，给 Milvus 初始化留足时间
+      timeout: 20s
+      retries: 3
+    ports:
+      - "19530:19530" # 核心端口：Python SDK (pymilvus) 或 LangChain 读写向量数据都通过这个端口
+      - "9091:9091"   # 管理与监控端口：用于 Prometheus 监控或者上面的健康检查
+    depends_on:
+      - "etcd"        # 强依赖：必须等 etcd 容器先启动
+      - "minio"       # 强依赖：必须等 minio 容器先启动
+
+  # ============================================================================
+  # 4. attu 服务：Milvus 图形化管理后台 (可视化看板)
+  # ============================================================================
+  attu:
+    container_name: milvus-attu
+    image: zilliz/attu:v2.5            # 配合 Milvus 2.5 的可视看板镜像
+    ports:
+      - "8000:3000" # 【关键修改】：将宿主机的 8000 端口映射到容器内的 3000 端口
+                    # ⚠️ 注意：这会占用宿主机的 8000 端口。如果你前面的 FastAPI 项目也想用 8000，
+                    # 建议将这里修改为 "8010:3000" 以免端口冲突。
+    environment:
+      MILVUS_URL: standalone:19530     # 默认连接的 Milvus 数据库地址。因为在同一个 Docker 网络内，直接填 standalone:19530
+    depends_on:
+      - standalone # 依赖编排：确保 Milvus 核心启动后，可视化界面再启动
+
+# ==============================================================================
+# 5. 网络配置 (Networks)
+# ==============================================================================
+networks:
+  default:
+    name: milvus # 自定义当前 Compose 文件的默认网络名称为 "milvus"。
+                 # 这保证了上面的 etcd、minio、standalone 和 attu 能够自动加入同一个虚拟局域网，
+                 # 彼此之间通过各自的「服务名」就可以直接建立稳定的网络连接。

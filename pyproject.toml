@@ -1,0 +1,209 @@
+# ==============================================================================
+# 1. 项目基础元数据与依赖配置 (遵循 PEP 621 标准)
+# pyproject.toml 文件是一个 Python 项目的统一配置文件。
+#
+# ==============================================================================
+[project]
+name = "super-biz-agent-py"                                      # 项目名称
+version = "1.2.1"                                                # 当前项目版本号
+description = "基于 LangChain 的智能业务代理系统 - 支持 RAG 知识库和 AIOps 智能运维" # 项目简短描述
+authors = [{name = "chief"}]                                     # 作者信息
+readme = "README.md"                                             # 自述文件路径
+requires-python = ">=3.11,<3.14"                                 # 限制 Python 运行版本（3.11 到 3.13）
+
+# 生产环境/核心运行依赖
+dependencies = [
+    "fastapi>=0.109.0",         # 核心 Web 框架，用于构建 API 接口
+    "uvicorn[standard]>=0.27.0", # 高性能 ASGI 服务器，用于运行 FastAPI
+    "sse-starlette>=2.1.0",      # 支持服务器发送事件 (SSE)，用于大模型流式输出 (Streaming)
+    "langchain>=0.1.0",          # LangChain 核心框架
+    "langchain-community>=0.0.20",# LangChain 社区第三方集成组件
+    "langchain-core>=0.1.0",     # LangChain 基础抽象接口
+    "langchain-openai>=1.0.0",   # LangChain 的 OpenAI 专用适配器
+    "langgraph>=0.0.40",         # 状态机 Agent 编排框架，用于处理复杂的智能体工作流
+    "dashscope>=1.14.0",         # 阿里云灵积模型服务 SDK (通义千问等)
+    "openai>=1.10.0",            # OpenAI 官方 Python SDK
+    "pymilvus>=2.3.5",           # Milvus 向量数据库官方客户端
+    "pydantic>=2.5.0,<3.0.0",    # 数据校验与类型提示工具（V2 版本）
+    "pydantic-settings>=2.1.0",   # 基于 Pydantic 的环境变量与配置文件管理
+    "httpx>=0.26.0",             # 支持异步的 HTTP 客户端（用于请求外部 API）
+    "aiohttp>=3.9.0",            # 异步 HTTP 网络框架
+    "aiofiles>=23.2.0",          # 异步文件 I/O 操作库
+    "python-multipart>=0.0.6",   # 支持 FastAPI 解析 Form 表单和文件上传
+    "loguru>=0.7.2",             # 优雅、便捷的日志管理库
+    "python-dotenv>=1.0.0",      # 自动加载 .env 文件中的环境变量
+    "langchain-milvus>=0.3.3",   # LangChain 与 Milvus 向量数据库的专用集成
+    "langchain-text-splitters>=1.1.0", # LangChain 文本切分工具（RAG 文档处理）
+    "langchain-mcp-adapters>=0.2.1", # LangChain 对 MCP（模型上下文协议）的适配器
+    "fastmcp>=2.14.0",           # 快速构建 MCP 服务器的框架
+    "langchain-qwq>=0.3.4",      # LangChain 对 Qwen QwQ 推理模型的专用支持
+]
+
+# 可选依赖（开发环境专用，通过 pip install -e .[dev] 安装）
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.3",          # 核心单元测试框架
+    "pytest-asyncio>=0.23.0",  # 支持异步代码的测试插件
+    "pytest-cov>=4.1.0",      # 测试覆盖率统计插件
+    "pytest-mock>=3.12.0",     # Mock 测试插件
+    "black>=23.12.0",         # 代码自动格式化工具（硬核标准风格）
+    "ruff>=0.1.9",            # 超快的代码静态代码检查与修复工具 (Linter)
+    "isort>=5.13.0",          # 自动规范 import 导入语句顺序的工具
+    "mypy>=1.8.0",            # 静态类型检查工具（检查 Type Hints）
+    "pre-commit>=3.6.0",      # Git 提交前自动触发代码规范检查的钩子工具
+    "ipython>=8.20.0",        # 增强型交互式 Python Shell
+    "ipdb>=0.13.13",          # 交互式代码断点调试工具
+]
+
+# ==============================================================================
+# 2. 构建系统配置
+# ==============================================================================
+[build-system]
+requires = ["setuptools>=61.0", "wheel"] # 打包构建所需的工具
+build-backend = "setuptools.build_meta"  # 指定 setuptools 为后端构建标准
+
+[tool.setuptools.packages.find]
+where = ["."]       # 在当前根目录下查找源码
+include = ["app*"]  # 仅打包/识别以 app 开头的包（即你的核心业务代码目录）
+
+# ==============================================================================
+# 3. 代码格式化与规范化工具配置
+# ==============================================================================
+[tool.black]
+line-length = 100       # 限制单行代码最大长度为 100 个字符
+target-version = ['py311'] # 目标生成的 Python 语法版本
+
+[tool.ruff]
+line-length = 100       # 同样限制单行代码长度为 100
+target-version = "py311"
+select = [
+    "E",   # pycodestyle 错误检查
+    "W",   # pycodestyle 警告检查
+    "F",   # pyflakes 错误检查
+    "I",   # isort 排序规范检查
+    "C",   # flake8-comprehensions 检查（优化列表推导式等）
+    "B",   # flake8-bugbear 检查（发现潜在的逻辑 Bug）
+    "UP",  # pyupgrade 检查（自动升级为更现代的 Python 语法）
+]
+ignore = [
+    "E501",  # 忽略单行超长（因为 black 会自动处理）
+    "B008",  # 忽略“不要在函数默认参数中调用函数”的警告（FastAPI 依赖注入 Depends 经常这么用）
+    "C901",  # 忽略代码复杂度过高的警告
+    "W191",  # 忽略缩进包含 tab 的警告
+]
+exclude = [ # 静态检查需要排除的目录
+    ".git", "__pycache__", ".venv", "venv", "logs", "*.pyc", "*.egg-info",
+]
+
+[tool.ruff.per-file-ignores]
+"__init__.py" = ["F401"]  # 允许 __init__.py 中有已导入但未使用的模块
+
+[tool.ruff.isort]
+known-first-party = ["app"]  # 将 "app" 目录识别为本地一手项目模块
+combine-as-imports = true     # 允许将相同的模块合并在一行导入
+
+[tool.isort] # 旧版或独立 isort 工具的配置，保持与 Black 风格兼容
+profile = "black"
+line_length = 100
+multi_line_output = 3
+include_trailing_comma = true
+force_grid_wrap = 0
+use_parentheses = true
+ensure_newline_before_comments = true
+split_on_trailing_comma = true
+known_first_party = ["app"]
+skip = [".venv", "venv", "__pycache__", "logs"]
+
+# ==============================================================================
+# 4. 测试与覆盖率配置
+# ==============================================================================
+[tool.pytest.ini_options]
+minversion = "7.0"
+addopts = [
+    "-ra",                    # 打印除通过以外的所有测试简要总结
+    "-q",                     # 简化输出信息
+    "--strict-markers",       # 严格标记检查
+    "--cov=app",              # 开启覆盖率统计，目标目录为 app
+    "--cov-report=term-missing", # 在终端展示未被测试覆盖的代码行号
+    "--cov-report=html",      # 同时生成 HTML 格式的覆盖率报告
+]
+testpaths = ["tests"]                       # 测试用例所在的目录
+python_files = ["test_*.py", "*_test.py"]   # 识别的测试文件名格式
+python_classes = ["Test*"]                  # 识别的测试类名格式
+python_functions = ["test_*"]               # 识别的测试函数名格式
+asyncio_mode = "auto"                       # 自动将测试函数识别为异步支持
+
+[tool.coverage.run]
+source = ["app"] # 统计覆盖率的源目录
+omit = [        # 统计覆盖率时跳过以下文件
+    "*/tests/*", "*/test_*.py", "*/__pycache__/*", "*/venv/*", "*/.venv/*",
+]
+
+[tool.coverage.report]
+precision = 2       # 覆盖率百分比保留 2 位小数
+show_missing = true # 在终端报告中展示未覆盖的行
+skip_covered = false # 不跳过已被 100% 覆盖的文件
+exclude_lines = [   # 排除以下特征的代码行，它们不参与覆盖率计算
+    "pragma: no cover",
+    "def __repr__",
+    "if TYPE_CHECKING:",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "@abstractmethod",
+]
+
+# ==============================================================================
+# 5. 类型检查与代码安全配置
+# ==============================================================================
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true          # 当函数返回 Any 类型时提出警告
+warn_unused_configs = true      # 警告未使用的 mypy 配置项
+disallow_untyped_defs = false   # 允许存在没有写类型注解的函数定义（放宽限制）
+disallow_incomplete_defs = false# 允许类型注解不完整
+check_untyped_defs = false      # 不对没有类型注解的函数内部进行检查
+disallow_untyped_decorators = false # 允许使用未声明类型的装饰器
+no_implicit_optional = true     # 禁止隐式的 Optional 类型
+warn_redundant_casts = true     # 警告无意义的强制类型转换
+warn_unused_ignores = true      # 警告无意义的 # type: ignore 注释
+warn_no_return = true           # 如果函数有返回值类型但实际没 return，进行警告
+strict_equality = true          # 严格检查变量间的比较是否合理
+ignore_missing_imports = true   # 允许忽略找不到类型提示的第三方导入
+
+[[tool.mypy.overrides]]
+module = ["dashscope.*", "langchain.*", "pymilvus.*"] # 针对这几个大模型相关库
+ignore_missing_imports = true                          # 强制忽略其缺失类型存根的错误
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "venv"] # 代码安全扫描排除的目录
+skips = ["B101", "B601"]                  # 跳过对 assert 语句 (B101) 的安全警告（常用于测试）
+
+[tool.bandit.assert_used]
+skips = ["*/test_*.py", "*_test.py"]     # 允许在测试文件中正常使用 assert
+
+[tool.pyright] # 微软的 Pyright 静态类型检查配置（通常用于 VS Code 插件）
+include = ["app"]
+exclude = ["**/node_modules", "**/__pycache__", ".git", ".venv", "venv", "logs"]
+pythonVersion = "3.11"
+pythonPlatform = "Darwin" # 设定目标平台为 macOS (Darwin)
+typeCheckingMode = "basic" # 使用基础类型检查模式
+
+# 大模型应用常涉及大量动态类型，以下配置关闭了大量关于“未知/缺失类型”的繁琐报错：
+reportMissingImports = "none"
+reportMissingTypeStubs = "none"
+reportUnknownParameterType = "none"
+reportUnknownArgumentType = "none"
+reportUnknownLambdaType = "none"
+reportUnknownVariableType = "none"
+reportUnknownMemberType = "none"
+reportUntypedFunctionDecorator = "none"
+reportUntypedClassDecorator = "none"
+reportCallInDefaultInitializer = "none"
+reportGeneralTypeIssues = "none"
+reportOptionalMemberAccess = "none"
+
+# 将以下项目从“错误”降级为“提示信息”
+reportUnusedImport = "information"   # 未使用的导入
+reportUnusedVariable = "information" # 未使用的变量
+reportDeprecated = "information"     # 使用了弃用的方法
